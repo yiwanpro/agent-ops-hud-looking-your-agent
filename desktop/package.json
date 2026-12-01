@@ -1,7 +1,7 @@
 {
   "name": "agent-ops-hud",
   "productName": "Agent Ops HUD",
-  "version": "4.0.0",
+  "version": "4.2.0",
   "description": "AGENT OPS MONO HUD — 无边框透明桌面常驻战术指挥挂件 (sidecar: PyInstaller 独立二进制, macOS/Windows 双端免环境)",
   "main": "main.js",
   "author": "AGENT OPS",

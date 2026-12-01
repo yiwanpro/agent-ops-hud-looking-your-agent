@@ -235,15 +235,89 @@ body.desktop #cmdTree,body.desktop #tokChart,body.desktop #gauge{-webkit-app-reg
 .cfg-hint{font-size:9.5px;color:var(--dim);letter-spacing:.04em}
 .cfg-note{margin-top:12px;border-top:1px dashed rgba(255,255,255,.12);padding-top:9px;font-size:9px;line-height:1.7;color:var(--faint);letter-spacing:.04em;user-select:text}
 body.desktop #btnCfg,body.desktop #cfgOverlay,body.desktop #cfgOverlay *{-webkit-app-region:no-drag}
+
+/* ============ responsive 自适应（窗口任意缩放不溢出不重叠） ============ */
+@media (max-width: 960px){
+  #cols{flex-direction:column;overflow-y:auto;overflow-x:hidden}
+  #dockL,#dockR{width:100%;flex:none;min-width:0}
+  #stage{flex:none;height:300px}
+  #resizer-right{display:none}
+  .big{font-size:clamp(16px,4.5vw,25px)}
+  .tbig{font-size:22px}
+}
+@media (max-width: 760px){
+  #cols{padding:8px;gap:8px}
+  .panel{padding:8px 10px 10px}
+  #statusBar{gap:12px;padding:0 10px}
+  #statusBar>span:nth-child(-n+3){display:none}   /* 窄窗下隐藏 SYS TIME / PING / UPTIME */
+  .bar{grid-template-columns:30px 1fr 42px}
+  .cmd-row{flex-wrap:wrap}
+}
+
+/* ============ mini 迷你悬浮窗模式（仅保留核心圆环 + Token 流量） ============ */
+body.mini #cols{flex-direction:column;overflow:hidden;gap:8px;padding:8px}
+body.mini #dockL{width:100%;flex:none;display:flex;flex-direction:column;gap:8px}
+body.mini #dockR,body.mini #pHW,body.mini #pProc,body.mini #resizer-right,
+body.mini #hudTitle,body.mini #btnTelemetry,body.mini #statusBar{display:none}
+body.mini #stage{flex:1;min-height:clamp(120px,34vh,240px)}
+body.mini #pTok{flex:none;height:142px;padding:8px 10px 10px}
+body.mini #pTok .big{font-size:19px}
+body.mini #pTok .mid{font-size:14px}
+body.mini #tokChart{min-height:36px}
+#btnRestore{position:absolute;top:8px;right:8px;z-index:10}
+
+/* ============ macOS 原生红黄绿窗口控制区（顶部拖拽条 + 安全区） ============ */
+#titleDrag{display:none;height:38px;flex:none;-webkit-app-region:drag}
+body.desktop.mac #titleDrag{display:block}
+#stage{display:flex;align-items:center;justify-content:center}
+
+/* ============ 「萬」字专属徽章（指令下发中枢） ============ */
+.wan-badge{flex:none;margin-left:auto;width:22px;height:22px;border-radius:50%;
+  background:#ffffff;color:#000000;display:flex;align-items:center;justify-content:center;
+  font-size:12px;font-weight:800;line-height:1;
+  box-shadow:0 0 9px rgba(255,255,255,.5),0 0 22px rgba(255,255,255,.16)}
+
+/* ============ 指令历史下拉 ============ */
+.cmd-row{position:relative}
+#histMenu{position:absolute;left:0;right:0;top:calc(100% + 3px);z-index:30;background:#050505;
+  border:1px solid var(--line-strong);box-shadow:0 12px 30px rgba(0,0,0,.75);
+  max-height:224px;overflow-y:auto;scrollbar-width:thin}
+#histMenu[hidden]{display:none}
+.hist-item{display:flex;gap:8px;align-items:center;padding:6px 9px;font-size:10.5px;
+  color:#d8d8d8;cursor:pointer;border-bottom:1px dashed rgba(255,255,255,.08)}
+.hist-item:hover{background:rgba(255,255,255,.1);color:#fff}
+.hist-item .hi-idx{color:var(--faint);font-weight:700;flex:none}
+.hist-item .hi-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hist-item.dim{color:var(--faint);cursor:default}
+
+/* ============ 使用说明 · 操作手册弹窗 ============ */
+#helpOverlay{position:fixed;inset:0;z-index:85;background:rgba(0,0,0,.78);display:flex;
+  align-items:center;justify-content:center}
+#helpOverlay[hidden]{display:none}
+.help{width:660px;max-width:94vw;max-height:82vh;display:flex;flex-direction:column;
+  border:1px solid var(--line-strong);background:#050505;padding:16px 18px;
+  box-shadow:0 0 60px rgba(255,255,255,.10)}
+.help-head{display:flex;align-items:flex-start;gap:10px;margin-bottom:10px}
+.help-title{flex:1;font-size:12px;font-weight:700;letter-spacing:.2em;color:#fff}
+.help-title span{display:block;font-size:9px;color:var(--faint);font-weight:400;letter-spacing:.1em;margin-top:3px}
+.help-body{overflow-y:auto;border-top:1px solid rgba(255,255,255,.12);padding-top:10px;
+  scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.25) transparent;user-select:text}
+.help-body section{margin-bottom:14px}
+.help-body h4{margin:0 0 8px;font-size:10.5px;letter-spacing:.18em;color:#fff}
+.help-body ul{margin:0;padding-left:16px}
+.help-body li{font-size:10.5px;line-height:1.9;color:#c8c8c8;letter-spacing:.02em}
+.help-body li b{color:#fff}
+body.desktop #btnHelp,body.desktop #helpOverlay,body.desktop #helpOverlay *{-webkit-app-region:no-drag}
 </style>
 </head>
 <body>
 <div id="app">
+  <div id="titleDrag" title="拖拽移动窗口 · 双击区域旁红黄绿为系统原生按钮"></div>
   <main id="cols">
     <!-- ============ LEFT DOCK ============ -->
     <aside class="dock" id="dockL">
       <section class="panel" id="pTok" style="flex:1.18">
-        <h3><i></i>TOKEN ANALYZER <span class="zh">Token 流量分析仪</span></h3>
+        <h3><i></i>TOKEN ANALYZER <span class="zh">Token 流量分析仪</span><button id="btnTokReset" class="sbtn" style="margin-left:auto;flex:none" title="清零累计 Token 与预估费用 · 按单次任务重新统计">RESET</button></h3>
         <div style="display:flex;gap:14px;align-items:flex-start">
           <div style="flex:1.3"><label>TOTAL BILLED · 累计计费</label><div class="big" id="tokTotal">0</div>
             <div class="cost">≈ $<b id="tokCost">0.00</b> <span>@ $2.00 / 1M tok</span></div></div>
@@ -280,8 +354,9 @@ body.desktop #btnCfg,body.desktop #cfgOverlay,body.desktop #cfgOverlay *{-webkit
     <section id="stage">
       <div class="scan"></div>
       <div class="vig"></div>
-      <div id="hudTitle">AGENT OPS <b>//</b> MONO HUD <span>战术指挥核心 v4.0 · macOS / Windows 双端</span></div>
+      <div id="hudTitle">AGENT OPS <b>//</b> MONO HUD <span>战术指挥核心 v4.2 · macOS / Windows 双端</span></div>
       <button id="btnTelemetry" class="tbtn" title="切换全屏全局监测 · ESC 返回">[ ⛶ FULL TELEMETRY 全局监测 ]</button>
+      <button id="btnRestore" class="sbtn" hidden title="还原完整窗口与全部界面">⤢ 还原完整窗口</button>
       <div id="fatal"></div>
     </section>
 
@@ -291,10 +366,12 @@ body.desktop #btnCfg,body.desktop #cfgOverlay,body.desktop #cfgOverlay *{-webkit
     <!-- ============ RIGHT DOCK ============ -->
     <aside class="dock" id="dockR">
       <section class="panel" id="pCmd" style="flex:none">
-        <h3><i></i>COMMAND DISPATCHER <span class="zh">指令下发中枢</span></h3>
+        <h3><i></i>COMMAND DISPATCHER <span class="zh">指令下发中枢</span><span class="wan-badge" title="COMMAND DISPATCHER 专属徽章">萬</span></h3>
         <div class="cmd-row">
           <input id="cmdInput" placeholder="> 自然语言指令 — 如：打开飞书给张三发消息：下午3点评审 | shell: ls ~" autocomplete="off" spellcheck="false">
+          <button id="btnHist" class="sbtn" title="最近 10 条指令 · 单击回填 · 双击回填并执行">🕘 历史</button>
           <button id="cmdExec">EXEC ▸</button>
+          <div id="histMenu" hidden></div>
         </div>
         <div class="chips">
           <button class="chip" data-act="msg">【打开微信/飞书发信息】</button>
@@ -306,7 +383,7 @@ body.desktop #btnCfg,body.desktop #cfgOverlay,body.desktop #cfgOverlay *{-webkit
       </section>
 
       <section class="panel" id="pTrace" style="flex:1">
-        <h3><i></i>EXECUTION TRACE <span class="zh">执行日志</span><span id="pauseChip" hidden>⏸ 已暂停 · 回到底部恢复</span></h3>
+        <h3><i></i>EXECUTION TRACE <span class="zh">执行日志</span><span id="pauseChip" hidden>⏸ 已暂停 · 回到底部恢复</span><button id="btnTraceCopy" class="sbtn" style="margin-left:auto;flex:none" title="一键复制全部执行日志到剪贴板">导出日志</button></h3>
         <div id="traceLog"></div>
       </section>
 
@@ -331,8 +408,44 @@ body.desktop #btnCfg,body.desktop #cfgOverlay,body.desktop #cfgOverlay *{-webkit
     <span>PING <b id="sbPing">--</b> ms</span>
     <span>UPTIME <b id="sbUp">--:--:--</b></span>
     <button id="btnCfg" class="sbtn" title="配置接口地址 / API 密钥 / 模型 · 写入本机 ~/.agent-ops-hud.env">⚙ API 配置</button>
+    <button id="btnHelp" class="sbtn" title="使用说明与功能介绍">📖 说明</button>
+    <button id="btnMini" class="sbtn" hidden title="缩小为迷你悬浮窗 · 仅保留核心圆环与 Token 流量分析">⤡ 迷你窗</button>
     <span id="sbMode"><i></i><span id="sbModeTxt">MOCK · 离线模拟</span></span>
   </footer>
+</div>
+
+<!-- ============ OPERATOR MANUAL · 使用说明书弹窗 ============ -->
+<div id="helpOverlay" hidden>
+  <div class="help" role="dialog" aria-modal="true">
+    <div class="help-head">
+      <div class="help-title">📖 OPERATOR MANUAL <span>使用说明 · 功能介绍 · v4.2</span></div>
+      <button id="helpClose" class="sbtn">✕ CLOSE</button>
+    </div>
+    <div class="help-body">
+      <section>
+        <h4>① 快速上手 QUICK START</h4>
+        <ul>
+          <li><b>配置 API</b>：点底部「⚙ API 配置」→ 填接口地址 / API 密钥 / 模型名 → SAVE ▸。密钥只写入本机 ~/.agent-ops-hud.env（权限 0600），保存后后端立即热重载，无需重启。</li>
+          <li><b>确认 LIVE</b>：后端连上后，右下角状态由「MOCK · 离线模拟」变为「LIVE · 实时链路」（白色点亮）。断线自动重连：10 秒内每 500ms 高频重试，后端就绪即瞬间接通。</li>
+          <li><b>macOS 首次授权</b>：发微信 / 键鼠自动化需在 系统设置 → 隐私与安全性 → 辅助功能 中勾选 Agent Ops HUD；首次打开未签名 dmg 被拦截时，右键 →「打开」。</li>
+          <li><b>全局呼出</b>：macOS Option+Space / Windows Alt+Space 一键隐藏或唤出挂件。</li>
+        </ul>
+      </section>
+      <section>
+        <h4>② 核心模块 MODULES</h4>
+        <ul>
+          <li><b>Token 流量分析仪</b>：实时统计 Token 消耗与预估费用；右上「RESET」按单次任务清零重计。</li>
+          <li><b>核心状态圆圈</b>：中央战术核心实时反映负载与 Token 脉冲；迷你窗下自适应等比缩放，四周留白充足、绝不被遮挡。</li>
+          <li><b>宿主机硬件监控</b>：CPU / 内存 / GPU / 网络每秒全量遥测；「⛶ FULL TELEMETRY」进入全屏六卡监测大屏（ESC 返回）。</li>
+          <li><b>指令下发中枢</b>：自然语言指令 → LLM 意图解析 → 工具执行（发微信 / Shell / 打开应用 / 查询硬件）；「🕘 历史」保存最近 10 条，单击回填、双击直接重发；右上「萬」为本卡专属徽章。</li>
+          <li><b>执行日志</b>：THINK → TOOL → RESULT 全链路回放；右上「导出日志」一键复制到剪贴板，方便排查任务问题。</li>
+          <li><b>安全拦截门禁</b>：SYSTEM_WRITE / CREDENTIAL_INJECT / EXTERNAL_CALL 三道高危门禁，默认 LOCKED，点右侧开关手动 ARM。</li>
+          <li><b>迷你悬浮窗</b>：底部「⤡ 迷你窗」一键缩至紧凑尺寸（仅保留核心圆圈与 Token 分析），舞台右上「⤢ 还原完整窗口」恢复全部界面。</li>
+          <li><b>原生窗口操作</b>：左上红黄绿为系统原生按钮 —— 红=关闭、黄=最小化到程序坞、绿=全屏/缩放；窗口边缘可自由拖拽微调尺寸（最小 320×360）；顶部空白条可拖动移动窗口；默认不置顶，需要常驻时点状态栏「PIN ▸ 置顶 ON」。</li>
+        </ul>
+      </section>
+    </div>
+  </div>
 </div>
 
 <!-- ============ API CONFIG MODAL · 接口配置弹窗 ============ -->
@@ -1568,11 +1681,42 @@ document.querySelectorAll('.chip').forEach(ch=>{
 });
 function submitCmd(){
   const text=cmdInput.value.trim(); if(!text) return;
-  cmdInput.value=''; cmdHist.unshift(text); cmdHistIdx=-1;
+  cmdInput.value=''; cmdHist.unshift(text);
+  if(cmdHist.length>10) cmdHist.length=10;   // 仅保留最近 10 条
+  cmdHistIdx=-1;
   const explicit=/^(shell:|key\s|type\s)/.test(text);
   if(explicit || !S.llm || !S.live) dispatch('free',{text},text.slice(0,60));
   else dispatch('agent',{command:text},text.slice(0,60));
 }
+/* ---- 指令历史下拉：最近 10 条 · 单击回填 · 双击回填并执行 ---- */
+const cmdRow=document.querySelector('#pCmd .cmd-row');
+const btnHist=$('#btnHist'), histMenu=$('#histMenu');
+function renderHist(){
+  histMenu.innerHTML='';
+  if(!cmdHist.length){
+    const d=document.createElement('div'); d.className='hist-item dim';
+    d.textContent='∅ 暂无历史指令 · 发送后将自动记录'; histMenu.appendChild(d); return;
+  }
+  cmdHist.slice(0,10).forEach((t,i)=>{
+    const d=document.createElement('div'); d.className='hist-item';
+    d.title='单击回填 · 双击回填并执行';
+    const idx=document.createElement('span'); idx.className='hi-idx';
+    idx.textContent=String(i+1).padStart(2,'0');
+    const txt=document.createElement('span'); txt.className='hi-txt'; txt.textContent=t;
+    d.append(idx,txt);
+    d.addEventListener('click',()=>{ cmdInput.value=t; histMenu.hidden=true; cmdInput.focus(); });
+    d.addEventListener('dblclick',()=>{ cmdInput.value=t; histMenu.hidden=true; submitCmd(); });
+    histMenu.appendChild(d);
+  });
+}
+btnHist.addEventListener('click',e=>{
+  e.stopPropagation();
+  if(histMenu.hidden) renderHist();
+  histMenu.hidden=!histMenu.hidden;
+});
+document.addEventListener('click',e=>{
+  if(!histMenu.hidden && !histMenu.contains(e.target) && e.target!==btnHist) histMenu.hidden=true;
+});
 cmdExec.addEventListener('click',submitCmd);
 cmdInput.addEventListener('keydown',e=>{
   if(e.key==='Enter') submitCmd();
@@ -1747,7 +1891,8 @@ function syncViewport(){
   const w=stage.clientWidth,h=stage.clientHeight;
   if(!w||!h||!webglOK) return;
   camera.aspect=w/h;
-  camera.position.z=clamp(16.5/(0.5206*camera.aspect),26,70);
+  // 相机下限 34: 保证核心圆环(直径 29 单位)在任何宽高比下垂直方向完整可见(可视高度≈35.4 单位), 迷你窗四周留白充足
+  camera.position.z=clamp(16.5/(0.5206*camera.aspect),34,70);
   camera.updateProjectionMatrix();
   renderer.setSize(w,h); composer.setSize(w,h);
 }
@@ -1945,7 +2090,7 @@ setInterval(()=>{
 
 /* ---- boot sequence ---- */
 const BOOT=[
-  [0,'SYS','AGENT OPS MONO HUD v4.0 · dual-platform station initializing …'],
+  [0,'SYS','AGENT OPS MONO HUD v4.2 · dual-platform station initializing …'],
   [320,'SYS','webgl2 renderer online · bloom λ0.4 τ0.8 (restrained)'],
   [640,'SYS','mono dial R9.5→14.5 online · 160 structural chords · core reactor armed'],
   [980,'SYS','dialing uplink :: ws://127.0.0.1:8765 …'],
@@ -1963,17 +2108,20 @@ function setMode(live){
   $('#sbModeTxt').textContent=live?'LIVE · 实时链路':'MOCK · 离线模拟';
 }
 let pingTimer=null;
+let uplinkFastUntil=0;   // 高频重连窗口: 每次链路丢失后 10s 内 500ms 间隔重试, 之后回落 5s
 function uplink(){
   const gen=++S.wsGen;
+  const delay=Date.now()<uplinkFastUntil?500:5000;
   let ws,closed=false;
   try{ ws=new WebSocket('ws://127.0.0.1:8765'); }
-  catch(e){ setTimeout(uplink,5000); return; }
+  catch(e){ setTimeout(uplink,delay); return; }
   S.ws=ws;
   const drop=()=>{
     if(closed||gen!==S.wsGen) return; closed=true;
     clearInterval(pingTimer);
     if(S.live){ S.live=false; setMode(false); trace('WARN','UPLINK','link lost → MOCK SIMULATOR engaged'); }
-    setTimeout(uplink,5000);
+    uplinkFastUntil=Date.now()+10000;
+    setTimeout(uplink,500);   // 窗口刚开启, 必为高频间隔
   };
   ws.onopen=()=>{
     S.live=true; setMode(true);
@@ -2087,7 +2235,8 @@ $('#btnTelemetry').addEventListener('click',()=>toggleTelemetry(true));
 $('#btnReturn').addEventListener('click',()=>toggleTelemetry(false));
 window.addEventListener('keydown',e=>{
   if(e.key==='Escape'){
-    if(typeof cfgOverlay!=='undefined'&&!cfgOverlay.hidden) closeCfg();
+    if(typeof helpOverlay!=='undefined'&&!helpOverlay.hidden) helpOverlay.hidden=true;
+    else if(typeof cfgOverlay!=='undefined'&&!cfgOverlay.hidden) closeCfg();
     else if(!$('#telemetryOverlay').hidden) toggleTelemetry(false);
   }
 });
@@ -2219,9 +2368,24 @@ setInterval(()=>{
    ============================================================ */
 if(window.hudAPI && window.hudAPI.isDesktop){
   document.body.classList.add('desktop');
-  let pinned=true;
+  if(/Mac/i.test(navigator.userAgent)) document.body.classList.add('mac');   // macOS: 显示顶部原生红黄绿安全区
+  /* ---- 迷你悬浮窗模式切换（底部控制栏 · API 配置旁） ---- */
+  const btnMini=$('#btnMini'), btnRestore=$('#btnRestore');
+  if(btnMini) btnMini.hidden=false;
+  if(btnMini) btnMini.addEventListener('click',()=>window.hudAPI.setMini(true));
+  if(btnRestore) btnRestore.addEventListener('click',()=>window.hudAPI.setMini(false));
+  if(window.hudAPI.onMode) window.hudAPI.onMode(mode=>{
+    const mini=(mode==='mini');
+    document.body.classList.toggle('mini',mini);
+    if(btnRestore) btnRestore.hidden=!mini;
+    setTimeout(()=>{ try{drawChart();drawGauge();drawNetChart();}catch(e){} },320);
+    trace('SYS','WINDOW',mini?'迷你悬浮窗模式 · 320×380 · 仅保留核心圆环与 Token 流量'
+                            :'完整窗口已还原 · 全部界面恢复');
+  });
+  /* ---- 置顶开关（默认关闭：像原生 App 一样切走即退后台） ---- */
+  let pinned=false;
   const pin=document.createElement('button');
-  pin.className='sbtn'; pin.textContent='PIN ▸ 置顶 ON';
+  pin.className='sbtn off'; pin.textContent='PIN ▸ 置顶 OFF';
   pin.addEventListener('click',()=>{
     pinned=!pinned;
     window.hudAPI.setAlwaysOnTop(pinned);
@@ -2230,7 +2394,44 @@ if(window.hudAPI && window.hudAPI.isDesktop){
     trace('SYS','WINDOW','always-on-top → '+(pinned?'桌面级常驻 floating':'普通窗口层级'));
   });
   $('#sbMode').insertAdjacentElement('beforebegin',pin);
+}else{
+  const b=$('#btnMini'); if(b) b.hidden=true;   // 浏览器直开模式无窗口控制, 隐藏迷你窗按钮
 }
+
+/* ============================================================
+   PANEL UTILITIES — Token 统计重置 / 执行日志导出 / 使用说明书
+   ============================================================ */
+$('#btnTokReset').addEventListener('click',()=>{
+  S.tokens=0; S.session=0; S.tokIn=0; S.tokOut=0; S.burst=0;
+  trace('SYS','TOKEN_BUFFER','Token 统计已重置 · 单次任务计费从 0 重新累计');
+});
+function tracePlainText(){
+  return [...traceEl.children].map(d=>{
+    const t=d.querySelector('.t'), l=d.querySelector('.l'),
+          n=d.querySelector('.n'), x=d.querySelector('.x');
+    return [t&&t.textContent, l&&l.textContent, n&&n.textContent, x&&x.textContent]
+      .filter(Boolean).join(' ');
+  }).join('\n');
+}
+$('#btnTraceCopy').addEventListener('click',async ()=>{
+  const txt=tracePlainText()||'(暂无日志)';
+  let ok=false;
+  try{ await navigator.clipboard.writeText(txt); ok=true; }
+  catch(e){
+    try{ const ta=document.createElement('textarea'); ta.value=txt;
+      ta.style.position='fixed'; ta.style.opacity='0';
+      document.body.appendChild(ta); ta.select();
+      ok=document.execCommand('copy'); ta.remove(); }catch(_){}
+  }
+  const b=$('#btnTraceCopy'), old=b.textContent;
+  b.textContent=ok?'✓ 已复制':'✕ 失败';
+  setTimeout(()=>{ b.textContent=old; },1400);
+  trace('SYS','TRACE_EXPORT',ok?('已复制 '+txt.split('\n').length+' 行执行日志到剪贴板'):'剪贴板写入失败');
+});
+const helpOverlay=$('#helpOverlay');
+$('#btnHelp').addEventListener('click',()=>{ helpOverlay.hidden=false; });
+$('#helpClose').addEventListener('click',()=>{ helpOverlay.hidden=true; });
+helpOverlay.addEventListener('click',e=>{ if(e.target===helpOverlay) helpOverlay.hidden=true; });
 
 /* ============================================================
    API CONFIG MODAL — 接口配置 · IPC/WebSocket 写入 ~/.agent-ops-hud.env
