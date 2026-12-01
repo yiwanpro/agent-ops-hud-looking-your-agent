@@ -28,14 +28,13 @@ jobs:
           - os: macos-latest
             py_ver: '3.12'
             eb_args: --mac dmg --arm64
-          # Intel Mac (macos-13 为最后一代 x86_64 runner) → x64 二进制
-          - os: macos-13
-            py_ver: '3.12'
-            eb_args: --mac dmg --x64
           # Windows NSIS x64
           - os: windows-latest
             py_ver: '3.12'
             eb_args: --win nsis --x64
+        # 注: Intel Mac (x64 dmg) 不在云端矩阵 —— GitHub 已收缩 macos-13 (x86_64) runner 容量,
+        #     排队可达 1h+ 且会阻塞发布。Intel 用户请在 Intel 机器上本地构建:
+        #     cd desktop && PY=python3 ./build.sh --x64
     runs-on: ${{ matrix.os }}
     defaults:
       run:
