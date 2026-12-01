@@ -1,0 +1,18 @@
+# ============================================================
+# AGENT OPS HUD — sidecar 运行时依赖 (macOS / Windows 通用)
+# 本文件同时供本地构建与 GitHub Actions 使用：
+#   pip install -r requirements.txt && pyinstaller agent_server.spec
+# Windows 专用自动化依赖按平台标记自动跳过，macOS 构建不会安装。
+# ============================================================
+
+# —— 核心运行时 ——
+psutil>=5.9.0
+websockets>=11.0
+openai>=1.35.0
+
+# —— Windows 端微信 UI 自动化 (pygetwindow 随 pyautogui 依赖安装) ——
+pyautogui>=0.9.54 ; platform_system == "Windows"
+pyperclip>=1.9.0 ; platform_system == "Windows"
+
+# —— 打包工具链 (PyInstaller --onefile --noconsole) ——
+pyinstaller>=6.10.0

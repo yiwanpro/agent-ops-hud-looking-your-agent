@@ -1,0 +1,23 @@
+# ---------- Python ----------
+.venv/
+.venv_build/
+__pycache__/
+*.pyc
+build/
+dist/
+
+# ---------- Electron / 打包产物 ----------
+desktop/node_modules/
+desktop/bin/*
+!desktop/bin/.gitkeep
+desktop/release/
+
+# ---------- 本机私密配置 · 严禁入库 / 严禁入包 ----------
+*.env
+.env*
+!.env.example
+.agent-ops-hud.env
+
+# ---------- 系统 / 编辑器 ----------
+.DS_Store
+Thumbs.db

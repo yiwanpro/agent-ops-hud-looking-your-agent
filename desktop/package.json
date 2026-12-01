@@ -1,0 +1,53 @@
+{
+  "name": "agent-ops-hud",
+  "productName": "Agent Ops HUD",
+  "version": "4.0.0",
+  "description": "AGENT OPS MONO HUD — 无边框透明桌面常驻战术指挥挂件 (sidecar: PyInstaller 独立二进制, macOS/Windows 双端免环境)",
+  "main": "main.js",
+  "author": "AGENT OPS",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist:dir": "electron-builder --dir",
+    "dist:mac": "electron-builder --mac dmg --arm64",
+    "dist:mac:x64": "electron-builder --mac dmg --x64",
+    "dist:win": "electron-builder --win nsis --x64",
+    "dist": "electron-builder --mac dmg --arm64"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "io.agentops.hud",
+    "productName": "Agent Ops HUD",
+    "directories": { "output": "release", "buildResources": "." },
+    "files": ["main.js", "preload.js"],
+    "extraResources": [
+      { "from": "bin", "to": "bin" },
+      { "from": "..", "to": "hud", "filter": ["agent_hud.html"] }
+    ],
+    "artifactName": "${productName}-${version}-${arch}.${ext}",
+    "mac": {
+      "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }],
+      "category": "public.app-category.developer-tools",
+      "darkModeSupport": true,
+      "identity": null
+    },
+    "dmg": {
+      "title": "Agent Ops HUD ${version}"
+    },
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Agent Ops HUD",
+      "artifactName": "${productName}-${version}-${arch}-setup.${ext}"
+    }
+  }
+}
