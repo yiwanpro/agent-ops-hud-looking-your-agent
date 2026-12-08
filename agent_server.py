@@ -5,6 +5,9 @@ AGENT OPS HUD — 跨平台 sidecar 后端 (macOS / Windows 双端)
 · 意图调度: OpenAI 兼容网关 Function Calling, 无 Key 时本地规则保底
 · 原生自动化: macOS → AppleScript / Windows → pyautogui + pyperclip
 · 配置热重载: 读取 ~/.agent-ops-hud.env, WS 指令即刻生效, 无需重启
+· 全局 Token 代理: 8765 端口同端提供 OpenAI 兼容透明网关 (/v1/*),
+  流式 SSE 逐块透传, 自动捕获上游真实 usage, 无 usage 时按字符估算,
+  实时汇入 HUD 全局 Token 统计器驱动核心圆圈加速
 · 打包: PyInstaller --onefile --noconsole (见 agent_server.spec)
 ============================================================"""
 import os
@@ -16,8 +19,9 @@ import asyncio
 import platform
 import subprocess
 
+import aiohttp
+from aiohttp import web, WSMsgType
 import psutil
-import websockets
 
 # openai + pydantic 导入链在打包后耗时 ~8s, 延迟到首次 LLM 调用再加载,
 # 让 sidecar 冷启动秒级完成 (HUD 更快进入 LIVE 模式)。
@@ -26,7 +30,7 @@ OpenAI = None
 # ==========================================
 # 0. 平台判定与可覆盖端口
 # ==========================================
-VERSION = "4.0.0"
+VERSION = "4.2.1"
 IS_MAC = platform.system() == "Darwin"
 IS_WIN = platform.system() == "Windows"
 PLATFORM_NAME = platform.system() or "Unknown"
@@ -175,15 +179,31 @@ def write_env_file(updates: dict) -> str:
     return ENV_FILE
 
 # ==========================================
-# 2. 连接的前端客户端集合
+# 2. 连接的前端客户端集合与代理统计
 # ==========================================
 CONNECTED_CLIENTS = set()
 LAST_NET_IO = psutil.net_io_counters()
 LAST_TIME = time.time()
 GATE_STATE = {"write": False, "cred": False, "net": False}
+PROXY_STATS = {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0}
 
 # ==========================================
-# 3. 真实底层工具实现 (跨平台)
+# 3. Token 估算 (流式响应无 usage 时的兜底, 按 CJK/拉丁混合计数)
+# ==========================================
+def _cjk_count(s: str) -> int:
+    return sum(1 for ch in s if "\u2e80" <= ch <= "\u9fff" or "\u3000" <= ch <= "\u30ff")
+
+def estimate_tokens(text: str, cjk: int = None) -> int:
+    """中文字符 ≈0.75 tok/字, 其他字符 ≈1 tok/3.8 字符 (现代分词器经验值)"""
+    if not text:
+        return 0
+    if cjk is None:
+        cjk = _cjk_count(text)
+    other = len(text) - cjk
+    return max(1, int(cjk * 0.75 + other / 3.8))
+
+# ==========================================
+# 4. 真实底层工具实现 (跨平台)
 # ==========================================
 def _send_wechat_macos(target: str, content: str):
     """macOS: AppleScript + 剪贴板"""
@@ -408,7 +428,7 @@ def build_playground(directory: str, port: int):
         return False, f"Playground 构建失败: {e}"
 
 # ==========================================
-# 4. 大模型 Function Calling (Tools) 定义
+# 5. 大模型 Function Calling (Tools) 定义
 # ==========================================
 TOOLS_SCHEMA = [
     {
@@ -471,8 +491,16 @@ TOOLS_SCHEMA = [
 ]
 
 # ==========================================
-# 5. WS 辅助: 追踪日志 / exec 进度 / hello
+# 6. WS 辅助: 追踪日志 / exec 进度 / hello
 # ==========================================
+class WsConn:
+    """aiohttp WebSocketResponse 适配器: 统一 .send(json.dumps(...)) 调用形态"""
+    __slots__ = ("ws",)
+    def __init__(self, ws):
+        self.ws = ws
+    async def send(self, text: str):
+        await self.ws.send_str(text)
+
 async def log_trace(websocket, text: str):
     """向前端推送高对比度日志 (格式: LEVEL [NODE] 正文)"""
     try:
@@ -520,11 +548,18 @@ def hello_payload() -> dict:
             "shell": True,
             "apps": True,
             "config": True,
+            "proxy": True,
         },
         "llm": bool(API_KEY),
         "llm_model": MODEL_NAME if API_KEY else "",
         "gateway": BASE_URL,
         "env_file": ENV_FILE,
+        "proxy": {
+            "endpoint": f"http://127.0.0.1:{PORT}/v1",
+            "requests": PROXY_STATS["requests"],
+            "prompt_tokens": PROXY_STATS["prompt_tokens"],
+            "completion_tokens": PROXY_STATS["completion_tokens"],
+        },
     }
 
 def config_state_payload() -> dict:
@@ -540,7 +575,7 @@ def config_state_payload() -> dict:
     }
 
 # ==========================================
-# 6. 智能意图调度中枢 (Agent Dispatcher)
+# 7. 智能意图调度中枢 (Agent Dispatcher)
 # ==========================================
 async def handle_agent_intent(user_input: str, websocket):
     """处理用户指令并联动大模型进行调度, 返回摘要供 exec 进度使用"""
@@ -683,7 +718,7 @@ async def run_command(websocket, cid: str, action: str, params: dict):
         await send_exec(websocket, cid, "COMMAND_DISPATCHER", "fail", f"未知 action: {action}", phase="end")
 
 # ==========================================
-# 7. 高频遥测推送循环 (每秒 1 次)
+# 8. 高频遥测推送循环 (每秒 1 次)
 # ==========================================
 async def telemetry_broadcast():
     global LAST_NET_IO, LAST_TIME
@@ -744,18 +779,215 @@ async def telemetry_broadcast():
         CONNECTED_CLIENTS.difference_update(dead_clients)
 
 # ==========================================
-# 8. WebSocket 服务接入与协议调度
+# 9. OpenAI 兼容透明代理网关 (/v1/*)
+#    外部工具 (ZCode / OpenCode / 任意 SDK) 把 base_url 指到
+#    http://127.0.0.1:8765/v1 即可; usage 自动汇入 HUD 全局统计。
 # ==========================================
-async def ws_handler(websocket, path=None):
-    CONNECTED_CLIENTS.add(websocket)
+def _cors(resp):
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+    resp.headers["Access-Control-Allow-Headers"] = (
+        "Authorization, Content-Type, Accept, X-Api-Key, X-Request-Id, "
+        "OpenAI-Organization, OpenAI-Project, OpenAI-Beta, Anthropic-Version"
+    )
+    return resp
+
+async def _push_proxy_tokens(prompt_t: int, completion_t: int, captured: bool, note: str):
+    """代理真实/估算 usage → HUD 全局 Token 统计器 (驱动圆圈与流量表)"""
+    if prompt_t <= 0 and completion_t <= 0:
+        return
+    PROXY_STATS["requests"] += 1
+    PROXY_STATS["prompt_tokens"] += prompt_t
+    PROXY_STATS["completion_tokens"] += completion_t
+    total = prompt_t + completion_t
+    await broadcast({
+        "type": "token_stream",
+        "total_tokens": total,
+        "prompt_tokens": prompt_t,
+        "completion_tokens": completion_t,
+        "delta": total,
+        "source": "proxy",
+    })
+    tag = "captured" if captured else "est"
+    await broadcast({
+        "type": "log", "level": "SYS", "node": "PROXY",
+        "text": f"{note} ⚡ +{total:,} tok (P:{prompt_t:,} / C:{completion_t:,} · {tag})",
+    })
+
+def _sse_line_stats(line: bytes, usage_box: list, acc: list):
+    """增量解析一条 SSE 行: 捕获 usage / 累计 delta 文本字符 (usage_box=[usage], acc=[chars, cjk])"""
+    if not line.startswith(b"data:"):
+        return
+    payload = line[5:].strip()
+    if not payload or payload == b"[DONE]":
+        return
     try:
-        await websocket.send(json.dumps(hello_payload()))
-        async for message in websocket:
-            data = json.loads(message)
+        obj = json.loads(payload)
+    except Exception:
+        return
+    u = obj.get("usage")
+    if isinstance(u, dict) and (u.get("prompt_tokens") or u.get("completion_tokens")):
+        usage_box[0] = u
+    for ch in obj.get("choices") or []:
+        d = ch.get("delta") or {}
+        for piece in (d.get("content"), d.get("reasoning_content"), d.get("reasoning")):
+            if isinstance(piece, str) and piece:
+                acc[0] += len(piece)
+                acc[1] += _cjk_count(piece)
+        for tc in d.get("tool_calls") or []:
+            arg = (tc.get("function") or {}).get("arguments")
+            if isinstance(arg, str) and arg:
+                acc[0] += len(arg)
+                acc[1] += _cjk_count(arg)
+
+def _extract_response_text(obj: dict) -> str:
+    parts = []
+    for ch in obj.get("choices") or []:
+        m = ch.get("message") or {}
+        c0 = m.get("content")
+        if isinstance(c0, str):
+            parts.append(c0)
+        elif isinstance(c0, list):
+            parts += [b.get("text", "") for b in c0 if isinstance(b, dict)]
+        r = m.get("reasoning_content") or m.get("reasoning")
+        if isinstance(r, str):
+            parts.append(r)
+        for tc in m.get("tool_calls") or []:
+            f = tc.get("function") or {}
+            if f.get("arguments"):
+                parts.append(f["arguments"])
+        if ch.get("text"):
+            parts.append(ch["text"])
+    return "".join(parts)
+
+async def proxy_pass(request):
+    """透明转发 /v1/* 到当前配置的上游网关, 捕获真实 usage, 流式逐块透传零延迟"""
+    tail = request.match_info.get("tail", "")
+    if tail == "v1":
+        tail = ""
+    elif tail.startswith("v1/"):
+        tail = tail[3:]  # BASE_URL 约定已含 /v1 前缀: /v1/models → 上游 {BASE_URL}/models
+    upstream = BASE_URL.rstrip("/")
+    url = f"{upstream}/{tail}" if tail else upstream
+    if request.query_string:
+        url += "?" + request.query_string
+
+    # 鉴权: 外部工具自带 Authorization 优先, 否则自动使用本机配置的上游 Key
+    auth = request.headers.get("Authorization") or request.headers.get("X-Api-Key")
+    if not auth:
+        if not API_KEY:
+            return _cors(web.json_response(
+                {"error": {"message": "未配置上游 API Key (~/.agent-ops-hud.env), 且请求未携带 Authorization",
+                           "type": "hud_gateway_auth"}}, status=401))
+        auth = f"Bearer {API_KEY}"
+
+    fwd = {"Authorization": auth}
+    for h in ("Content-Type", "Accept", "User-Agent", "OpenAI-Organization",
+              "OpenAI-Project", "OpenAI-Beta", "X-Request-Id", "Anthropic-Version"):
+        v = request.headers.get(h)
+        if v:
+            fwd[h] = v
+
+    body = await request.read()
+    try:
+        req_json = json.loads(body) if body else {}
+    except Exception:
+        req_json = {}
+    prompt_est = estimate_tokens(
+        json.dumps(req_json.get("messages", []), ensure_ascii=False) +
+        json.dumps(req_json.get("tools", []), ensure_ascii=False)
+    ) if req_json else 0
+
+    timeout = aiohttp.ClientTimeout(total=None, connect=15, sock_read=900)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as sess:
+            async with sess.request(request.method, url, data=body, headers=fwd) as up:
+                ctype = up.headers.get("Content-Type", "")
+
+                if "text/event-stream" in ctype:
+                    # ---- 流式 SSE 逐块透传 (打字机零延迟) + 增量解析 usage/文本 ----
+                    resp = web.StreamResponse(status=up.status)
+                    resp.content_type = ctype.split(";")[0].strip() or "text/event-stream"
+                    _cors(resp)
+                    await resp.prepare(request)
+                    usage_box = [None]
+                    acc = [0, 0]  # [chars, cjk]
+                    linebuf = b""
+                    async for chunk in up.content.iter_any():
+                        await resp.write(chunk)
+                        linebuf += chunk
+                        if len(linebuf) > 1024 * 1024:
+                            linebuf = linebuf[-256 * 1024:]
+                        while b"\n" in linebuf:
+                            line, linebuf = linebuf.split(b"\n", 1)
+                            _sse_line_stats(line.rstrip(b"\r"), usage_box, acc)
+                    await resp.write_eof()
+                    usage = usage_box[0]
+                    if usage and usage.get("prompt_tokens"):
+                        p_t = int(usage.get("prompt_tokens") or 0)
+                        c_t = int(usage.get("completion_tokens") or 0)
+                    else:
+                        p_t = prompt_est
+                        c_t = estimate_tokens("x" * acc[0], acc[1])
+                    await _push_proxy_tokens(p_t, c_t, bool(usage), f"POST /v1/{tail} · stream")
+                    return resp
+
+                # ---- 非流式: 整体读取, 捕获 usage 或估算 ----
+                data = await up.read()
+                p_t = c_t = 0
+                captured = False
+                if up.status < 400:
+                    try:
+                        obj = json.loads(data)
+                    except Exception:
+                        obj = {}
+                    u = obj.get("usage")
+                    if isinstance(u, dict) and (u.get("prompt_tokens") or u.get("completion_tokens")):
+                        captured = True
+                        p_t = int(u.get("prompt_tokens") or 0)
+                        c_t = int(u.get("completion_tokens") or 0)
+                    else:
+                        txt = _extract_response_text(obj)
+                        p_t = prompt_est
+                        c_t = estimate_tokens(txt) if txt else 0
+                await _push_proxy_tokens(p_t, c_t, captured, f"{request.method} /v1/{tail}")
+                return _cors(web.Response(
+                    status=up.status, body=data,
+                    content_type=(ctype.split(";")[0].strip() or "application/json"),
+                ))
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        try:
+            await broadcast({"type": "log", "level": "WARN", "node": "PROXY",
+                             "text": f"上游转发失败 /v1/{tail}: {e}"})
+        except Exception:
+            pass
+        return _cors(web.json_response(
+            {"error": {"message": f"upstream unreachable: {e}", "type": "hud_gateway_upstream"}},
+            status=502))
+
+async def ws_handler(request):
+    """HUD 前端 WebSocket 上行 (原协议全量保留)"""
+    ws = web.WebSocketResponse(heartbeat=30)
+    await ws.prepare(request)
+    conn = WsConn(ws)
+    CONNECTED_CLIENTS.add(conn)
+    try:
+        await conn.send(json.dumps(hello_payload()))
+        async for msg in ws:
+            if msg.type != WSMsgType.TEXT:
+                if msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSING, WSMsgType.ERROR):
+                    break
+                continue
+            try:
+                data = json.loads(msg.data)
+            except Exception:
+                continue
             msg_type = data.get("type")
 
             if msg_type == "ping":
-                await websocket.send(json.dumps({"type": "pong", "t": data.get("t")}))
+                await conn.send(json.dumps({"type": "pong", "t": data.get("t")}))
             elif msg_type == "gate":
                 key = data.get("key")
                 if key in GATE_STATE:
@@ -763,43 +995,61 @@ async def ws_handler(websocket, path=None):
             elif msg_type == "command":
                 cid = str(data.get("id") or f"CMD-{int(time.time())}")
                 try:
-                    await run_command(websocket, cid, data.get("action", ""), data.get("params") or {})
+                    await run_command(conn, cid, data.get("action", ""), data.get("params") or {})
                 except Exception as e:
-                    await send_exec(websocket, cid, "COMMAND_DISPATCHER", "fail", f"执行异常: {e}", phase="end")
+                    await send_exec(conn, cid, "COMMAND_DISPATCHER", "fail", f"执行异常: {e}", phase="end")
             elif msg_type == "dispatch_command":
                 cmd = data.get("command", "").strip()
                 if cmd:
-                    await handle_agent_intent(cmd, websocket)
+                    await handle_agent_intent(conn, cmd)
             elif msg_type == "wechat_quick":
                 target = data.get("target", "文件传输助手")
                 content = data.get("content", "HUD 跨平台自动化链路测试")
-                await log_trace(websocket, f"TOOL [QUICK_WECHAT] ▶ {target} : {content}")
+                await log_trace(conn, f"TOOL [QUICK_WECHAT] ▶ {target} : {content}")
                 ok, res = native_send_wechat(target, content)
-                await log_trace(websocket, f"{'SUCCESS' if ok else 'ERR'} [WECHAT] ◀ {res}")
+                await log_trace(conn, f"{'SUCCESS' if ok else 'ERR'} [WECHAT] ◀ {res}")
             elif msg_type == "get_config":
-                await websocket.send(json.dumps(config_state_payload()))
+                await conn.send(json.dumps(config_state_payload()))
             elif msg_type == "save_config":
-                # 浏览器直开模式下, 由后端代写 env 文件 (Electron 模式走 IPC 写入后仅通知热重载)
                 cfg = data.get("config") or {}
                 updates = {k: str(v) for k, v in cfg.items()
                            if k in CONFIG_KEYS and v is not None and str(v) != ""}
                 if updates:
                     write_env_file(updates)
-                    await log_trace(websocket, f"SYS [CONFIG] ◀ 已写入 {ENV_FILE} ({len(updates)} 项)")
+                    await log_trace(conn, f"SYS [CONFIG] ◀ 已写入 {ENV_FILE} ({len(updates)} 项)")
                 reload_config()
                 await broadcast(config_state_payload())
                 await broadcast(hello_payload())
             elif msg_type == "reload_config":
                 reload_config()
-                await log_trace(websocket, f"SYS [CONFIG] ◀ 热重载完成 · model={MODEL_NAME} "
-                                           f"· key={'已配置 ' + mask_key(API_KEY) if API_KEY else '未配置'}")
+                await log_trace(conn, f"SYS [CONFIG] ◀ 热重载完成 · model={MODEL_NAME} "
+                                      f"· key={'已配置 ' + mask_key(API_KEY) if API_KEY else '未配置'}")
                 await broadcast(config_state_payload())
                 await broadcast(hello_payload())
-    except websockets.exceptions.ConnectionClosed:
-        pass
     finally:
-        CONNECTED_CLIENTS.discard(websocket)
+        CONNECTED_CLIENTS.discard(conn)
+    return ws
 
+async def gateway_entry(request):
+    """同端口双协议入口: WebSocket 上行 / OpenAI 兼容代理 / 健康检查"""
+    if request.method == "OPTIONS":
+        return _cors(web.Response(status=204))
+    if (request.headers.get("Upgrade") or "").lower() == "websocket":
+        return await ws_handler(request)
+    path = request.path
+    if path == "/v1" or path.startswith("/v1/"):
+        return await proxy_pass(request)
+    if path in ("/", "/health"):
+        return _cors(web.json_response({
+            "service": "agent-ops-hud", "status": "ok", "version": VERSION,
+            "proxy": True, "endpoint": f"http://127.0.0.1:{PORT}/v1",
+        }))
+    return _cors(web.json_response(
+        {"error": {"message": f"no route: {path}", "type": "hud_gateway"}}, status=404))
+
+# ==========================================
+# 10. 服务入口
+# ==========================================
 async def main():
     cprint("==================================================")
     cprint(f"🚀 AGENT OPS BACKEND 服务已就绪 (端口: {PORT} · {PLATFORM_NAME} {PLATFORM_ARCH})")
@@ -807,11 +1057,18 @@ async def main():
     cprint(f"🌐 接口网关: {BASE_URL}")
     cprint(f"🔑 API Key: {'已配置 [√]' if API_KEY else '未配置 [降级规则模式]'}")
     cprint(f"📁 配置文件: {ENV_FILE}")
+    cprint(f"🔀 OpenAI 兼容透明代理: http://127.0.0.1:{PORT}/v1/* "
+           f"(外部工具免带 Key 时自动使用本机配置; usage 实时汇入 HUD)")
     cprint("==================================================")
 
     asyncio.create_task(telemetry_broadcast())
-    async with websockets.serve(ws_handler, "127.0.0.1", PORT):
-        await asyncio.Future()
+    app = web.Application(client_max_size=64 * 1024 * 1024)
+    app.router.add_route("*", "/{tail:.*}", gateway_entry)
+    runner = web.AppRunner(app, access_log=None)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", PORT)
+    await site.start()
+    await asyncio.Future()
 
 if __name__ == "__main__":
     try:

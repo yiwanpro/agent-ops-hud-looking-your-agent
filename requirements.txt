@@ -7,7 +7,7 @@
 
 # —— 核心运行时 ——
 psutil>=5.9.0
-websockets>=11.0
+aiohttp>=3.9.0
 openai>=1.35.0
 
 # —— Windows 端微信 UI 自动化 (pygetwindow 随 pyautogui 依赖安装) ——

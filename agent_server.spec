@@ -13,8 +13,8 @@ datas = []
 binaries = []
 hiddenimports = []
 
-# openai / websockets 及其数据文件完整收集
-for _pkg in ('openai', 'websockets'):
+# openai / aiohttp (同端口 WS + OpenAI 兼容代理) 及其数据文件完整收集
+for _pkg in ('openai', 'aiohttp'):
     _d, _b, _h = collect_all(_pkg)
     datas += _d
     binaries += _b
@@ -23,6 +23,7 @@ for _pkg in ('openai', 'websockets'):
 hiddenimports += [
     'psutil', 'distro', 'certifi', 'anyio', 'httpx', 'httpcore',
     'h11', 'sniffio', 'pydantic', 'pydantic_core', 'typing_extensions',
+    'aiosignal', 'frozenlist', 'multidict', 'yarl', 'async_timeout', 'attrs',
 ]
 
 excludes = [

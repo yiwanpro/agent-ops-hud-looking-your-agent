@@ -24,9 +24,9 @@ rm -rf bin; mkdir -p bin
 "${PY:-python3}" -m venv "$ROOT/.venv_build"
 "$ROOT/.venv_build/bin/pip" install -q --upgrade pip
 "$ROOT/.venv_build/bin/pip" install -q -r "$ROOT/requirements.txt"
-"$ROOT/.venv_build/bin/pyinstaller" --noconfirm \
-  --distpath "$ROOT/dist" --workpath "$ROOT/build" --specpath "$ROOT" \
-  "$ROOT/agent_server.spec"
+# 注意: 使用 .spec 文件时不允许 --specpath; 以 spec 所在目录为工作目录解析相对路径
+( cd "$ROOT" && "$ROOT/.venv_build/bin/pyinstaller" --noconfirm \
+  --distpath "$ROOT/dist" --workpath "$ROOT/build" "$ROOT/agent_server.spec" )
 cp "$ROOT/dist/agent_server" bin/agent_server
 chmod +x bin/agent_server
 ls -lh bin/
